@@ -1,0 +1,10 @@
+Write 200 to 300 words describing how a SolarWinds style compromise would fare against your pipeline as it exists now. Be specific, name your actual steps and files, not generic statements. Address each of these:
+An attacker changes what the build produces without touching the reviewed source code. What does your pipeline record about that build?
+What exactly does your verify job check, and what would cause it to fail?
+What could the attacker still do that your gates would not catch? Think about who controls the workflow file, the build runner, your dependencies, and the accounts that can merge changes.
+Which one control from this semester would make the attack hardest, and why?
+
+Due to our build, sign, attest job, the pipeline currently creates an immutable audit of that build that lets us track down which workflow had the vulnerability but can still push out compromised builds as described by the question.
+Verify installs and checks for a valid Cosign signature as well as a SLSA provenance. If the image digest is altered post signing, the signature or attestation are missing then the job will fail.
+The attacker could still take advantage of unpinned dependencies or base images pulled from the Dockerfile. It could also still get an account that has access to merging branches and introduce more malicious code that would have a rather large blast radius.
+That being said, further ensuring that our code has strict branch protection would be the best solution to all these issues as it means no one person can introduce catastrophic errors to the codebase as everything tied to main would have to be reviewed and specifically protecting sca.yml as the build protections are vital to keeping the use of this program secure.
