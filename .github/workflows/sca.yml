@@ -46,11 +46,24 @@ jobs:
           echo "image-repo=${IMAGE_REPO}" >> "$GITHUB_OUTPUT"
           echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
 
-      - name: Scan image with Trivy
+      - name: Install Trivy
         run: |
           curl -sfL -o install-trivy.sh https://raw.githubusercontent.com/aquasecurity/trivy/v0.75.0/contrib/install.sh
           echo "e00df553be558995b994758bc8995956554a16937f456dc6615b0cc411bfec7a  install-trivy.sh" | sha256sum -c -
           sh install-trivy.sh -b "$HOME/.local/bin" v0.75.0
+
+      - name: Generate SBOM
+        run: |
+          "$HOME/.local/bin/trivy" fs --format cyclonedx --output sbom.json .
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1
+        with:
+          name: sbom
+          path: sbom.json
+
+      - name: Scan image with Trivy
+        run: |
           "$HOME/.local/bin/trivy" image "${{ steps.image.outputs.image-repo }}@${{ steps.image.outputs.digest }}"
 
       - name: Install Cosign
@@ -98,6 +111,26 @@ jobs:
   deploy:
     needs: [build-sign-attest, verify]
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
     steps:
-      - name: Deploy (placeholder)
-        run: echo "Would deploy ${{ needs.build-sign-attest.outputs.image-repo }}@${{ needs.build-sign-attest.outputs.digest }}"
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a
+        with:
+          role-to-assume: arn:aws:iam::105456917762:role/github-actions-deploy
+          aws-region: us-east-1
+
+      - name: Deploy to EC2 via SSM
+        run: |
+          aws ssm send-command \
+            --instance-ids "i-099fbf2d8f1f14a94" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "commands=[
+              \"echo ${{ secrets.GITHUB_TOKEN }} | sudo docker login ghcr.io -u ${{ github.actor }} --password-stdin\",
+              \"sudo docker pull ${{ needs.build-sign-attest.outputs.image-repo }}@${{ needs.build-sign-attest.outputs.digest }}\",
+              \"sudo docker stop semester-app || true\",
+              \"sudo docker rm semester-app || true\",
+              \"sudo docker run -d --name semester-app -p 3000:3000 -e HOST=0.0.0.0 ${{ needs.build-sign-attest.outputs.image-repo }}@${{ needs.build-sign-attest.outputs.digest }}\"
+            ]" \
+            --region us-east-1
