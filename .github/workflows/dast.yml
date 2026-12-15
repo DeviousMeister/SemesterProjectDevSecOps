@@ -1,0 +1,39 @@
+name: DAST
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  dast:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Start app
+        run: |
+          docker build -t local-app:test .
+          docker run -d -p 3000:3000 -e HOST=0.0.0.0 --name local-app local-app:test
+
+      - name: Wait for app to be ready
+        run: timeout 60 bash -c 'until curl -sf http://localhost:3000/health; do sleep 2; done'
+
+      - name: Prepare ZAP working directory
+        run: |
+          mkdir -p zap-wrk
+          chmod -R 777 zap-wrk
+
+      - name: Run ZAP baseline scan
+        run: |
+          docker run --rm -t --network host -v $(pwd)/zap-wrk:/zap/wrk/:rw \
+            zaproxy/zap-stable zap-baseline.py \
+            -t http://localhost:3000 -r zap-report.html -I
+
+      - name: Upload ZAP report
+        if: always()
+        uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1
+        with:
+          name: zap-report
+          path: zap-wrk/zap-report.html
