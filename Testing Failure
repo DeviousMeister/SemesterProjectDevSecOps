@@ -1,3 +1,7 @@
 Testing from main.
 
 --signer-workflow "${{ github.repository }}/.github/workflows/sca.yml"
+
+testing main merge
+
+onfig auto --config .semgrep/custom-rules.yml --error .
